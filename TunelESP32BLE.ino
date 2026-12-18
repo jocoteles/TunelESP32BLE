@@ -209,11 +209,11 @@ void gerarSufixoArquivo(char* out, size_t n) {
 }
 
 float lerBateriaV() {
-  uint32_t soma_mV = 0;
+  uint32_t soma = 0;
   for (int i = 0; i < 8; i++) {
-    soma_mV += analogReadMilliVolts(PINO_BATERIA);
+    soma += analogRead(PINO_BATERIA);
   }
-  return ((soma_mV / 8.0f) * fatorVbat) / 1000.0f;
+  return ((soma / 8.0f) / 4095.0f) * 3.3f * fatorVbat;
 }
 
 static inline uint16_t lerCanalMedia(int pino) {
@@ -350,7 +350,7 @@ void tarefaAmostragem(void*) {
   TickType_t proximo = xTaskGetTickCount();
 
   uint16_t contTicksVbat = 0;
-  uint32_t somaVbatMv    = 0;
+  uint32_t somaVbatRaw   = 0;
   uint8_t  amostrasVbat  = 0;
 
   for (;;) {
@@ -382,15 +382,16 @@ void tarefaAmostragem(void*) {
     }
 
     // Mede VBAT (GPIO 33, ADC1) de forma serializada nesta mesma tarefa:
-    // 1 amostra a cada 50 ticks (250 ms) -> media de 8 amostras a cada 2,0 s
+    // 1 amostra analogRead() a cada 50 ticks (250 ms) -> media de 8 amostras a cada 2,0 s
+    // (Usa analogRead direto para evitar erro adc_cali em chips ESP32 sem Vref no eFuse)
     contTicksVbat++;
     if (contTicksVbat >= 50) {
       contTicksVbat = 0;
-      somaVbatMv += analogReadMilliVolts(PINO_BATERIA);
+      somaVbatRaw += analogRead(PINO_BATERIA);
       amostrasVbat++;
       if (amostrasVbat >= 8) {
-        vbatAtualV = ((somaVbatMv / 8.0f) * fatorVbat) / 1000.0f;
-        somaVbatMv = 0;
+        vbatAtualV = ((somaVbatRaw / 8.0f) / 4095.0f) * 3.3f * fatorVbat;
+        somaVbatRaw = 0;
         amostrasVbat = 0;
         vbatNovaLeitura = true;
       }
