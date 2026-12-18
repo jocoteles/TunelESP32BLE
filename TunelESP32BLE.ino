@@ -1,6 +1,6 @@
 /*
   =============================================================================
-  TunelESP32BLE - Contador de fragmentos foliares (Atta sexdens)
+  TunelESP32BLE — Contador Optico de Formigas (200 Hz)
   Placa: LOLIN32 Lite (v1.0.0) | Amostragem: 200 Hz | microSD + BLE PWA
   =============================================================================
 
@@ -16,10 +16,13 @@
     - Nucleo 0 : Pilha BLE (EWBServer)
     - Nucleo 1 : Tarefa de amostragem fixa em 200 Hz (prio 5) + loop() SD/controle
 
+  Formato dos arquivos no microSD (FAT32 — usa '-' no lugar de ':' no nome):
+    - Dados: /cont_HH-MM-SS_DD_MM_AA.csv   (cabecalho: t,s1,s2,s3 | t em ms inteiros)
+    - Log:   /log_HH-MM-SS_DD_MM_AA.txt    (Inicio e Fim em hora local: HH:MM:SS:mmm)
+
   Arduino IDE:
     - Placa: "WEMOS LOLIN32 Lite" (ou "ESP32 Dev Module")
     - Partition Scheme: "Huge APP (3MB No OTA/1MB SPIFFS)"
-    - CPU Frequency: 80 MHz ou 160 MHz (ou 240 MHz)
     - Bibliotecas: ArduinoJson (BLEDevice, SD, SPI e Preferences ja vem no pacote ESP32)
 */
 
@@ -46,7 +49,7 @@ const int PINO_LED_OBS   = 2;    // LED externo: acende em HIGH com obstrucao >=
 const int PINO_LED_INT   = 22;   // LED interno LOLIN32 Lite: acende em LOW
 const int PINO_SD_CS     = 5;
 
-const int  FS_HZ              = 200;   // taxa fixa de amostragem por canal
+const int  FS_HZ              = 200;   // taxa fixa de amostragem por canal (5 ms)
 const int  MEDIAS_POR_LEITURA = 4;     // media por amostra em 200 Hz
 const int  ESPERA_LED_US      = 150;   // tempo de resposta no modo modulado
 const int  BASE_MINIMA        = 100;   // ignora canal escuro/desconectado no LED
@@ -55,29 +58,21 @@ const bool SINAL_INVERTIDO    = true;  // emissor comum: 4095 - leitura cresce c
 
 // ==================== PARAMETROS CONFIGURAVEIS (NVS/BLE) ====================
 int   numSensores   = 3;
-float posZ[3]       = {-20.0f, 0.0f, 20.0f};
-float alturaMm      = 6.0f;
+int   minArquivo    = 20;      // padrao: 20 min por arquivo CSV
 float bloqueioLed   = 0.80f;   // 80% de bloqueio -> luz <= 20% da base
 float vbatCorte     = 3.30f;   // corte p/ deep sleep
 float fatorVbat     = 2.00f;   // divisor 100k/100k
-int   minArquivo    = 20;      // padrao: 20 min por arquivo CSV
 int   usarModulacao = 0;       // padrao: 0 (continuo)
 int   autoGravar    = 0;       // padrao: 0 (inicia em standby)
-char  notaSessao[64] = "";
 
 VariableConfig configurableVariables[] = {
-  {"num_sensores",   TYPE_INT,    3,    0.0f,  "", 1.0f,    3.0f,   true},
-  {"z1",             TYPE_FLOAT,  0,  -20.0f,  "", -100.0f, 100.0f, true},
-  {"z2",             TYPE_FLOAT,  0,    0.0f,  "", -100.0f, 100.0f, true},
-  {"z3",             TYPE_FLOAT,  0,   20.0f,  "", -100.0f, 100.0f, true},
-  {"altura_mm",      TYPE_FLOAT,  0,    6.0f,  "", 1.0f,    50.0f,  true},
-  {"bloqueio_led",   TYPE_FLOAT,  0,    0.80f, "", 0.10f,   0.95f,  true},
-  {"vbat_corte",     TYPE_FLOAT,  0,    3.30f, "", 3.00f,   3.80f,  true},
-  {"fator_vbat",     TYPE_FLOAT,  0,    2.00f, "", 1.50f,   2.50f,  true},
-  {"min_arquivo",    TYPE_INT,   20,    0.0f,  "", 1.0f,    180.0f, true},
-  {"usar_modulacao", TYPE_INT,    0,    0.0f,  "", 0.0f,    1.0f,   true},
-  {"auto_gravar",    TYPE_INT,    0,    0.0f,  "", 0.0f,    1.0f,   true},
-  {"nota_sessao",    TYPE_STRING, 0,    0.0f,  "", 0.0f,    0.0f,   false}
+  {"num_sensores",   TYPE_INT,    3,   0.0f,  "", 1.0f,  3.0f,   true},
+  {"min_arquivo",    TYPE_INT,   20,   0.0f,  "", 1.0f,  180.0f, true},
+  {"bloqueio_led",   TYPE_FLOAT,  0,   0.80f, "", 0.10f, 0.95f,  true},
+  {"vbat_corte",     TYPE_FLOAT,  0,   3.30f, "", 3.00f, 3.80f,  true},
+  {"fator_vbat",     TYPE_FLOAT,  0,   2.00f, "", 1.50f, 2.50f,  true},
+  {"usar_modulacao", TYPE_INT,    0,   0.0f,  "", 0.0f,  1.0f,   true},
+  {"auto_gravar",    TYPE_INT,    0,   0.0f,  "", 0.0f,  1.0f,   true}
 };
 const int numConfigurableVariables = sizeof(configurableVariables) / sizeof(configurableVariables[0]);
 
@@ -95,7 +90,6 @@ QueueHandle_t fila = nullptr;
 volatile uint16_t ultS[3]      = {0, 0, 0};
 volatile uint16_t baseS[3]     = {0, 0, 0};
 volatile bool     ultBloqueado = false;
-volatile uint32_t eventosSessao = 0;
 volatile uint32_t perdidas     = 0;
 
 // Flags de controle compartilhadas (BLE seta, loop() executa com seguranca)
@@ -111,32 +105,30 @@ volatile bool reqRecal      = false;
 volatile bool reqListSd     = false;
 volatile bool reqSleep      = false;
 volatile bool reqReboot     = false;
-volatile bool reqMark       = false;
 volatile bool reqIrChange   = false;
 volatile bool reqIrState    = true;
 volatile bool reqTimeSync   = false;
-volatile int64_t reqEpochSec = 0;
-char reqMarkLabel[40]       = "marcacao_ble";
+volatile int64_t reqLocalEpochMs = 0;
 
-// Estado dos arquivos SD
-File arquivo;
-File arquivoSinc;
-int  sessao = 0;
-int  parte  = -1;
-int64_t t0SessaoUs    = 0;
-bool    primeiraAmostra = true;
+// Estado dos arquivos SD (1 arquivo de dados + 1 arquivo de log por trecho)
+File arquivoDados;
+File arquivoLog;
+char nomeArquivoAtual[48] = "";
+int64_t t0SessaoUs   = 0;
+int64_t t0ArquivoUs  = 0;
+bool    primeiroPontoSessao = true;
+bool    primeiroPontoArquivo = true;
 
 char     bufCsv[4096];
 size_t   nbuf = 0;
-uint32_t ultimoFlushMs = 0;
-uint32_t ultimoSincMs  = 0;
+uint32_t ultimoFlushMs  = 0;
 uint32_t ultimoStreamMs = 0;
-uint32_t ultimoVbatMs  = 0;
+uint32_t ultimoVbatMs   = 0;
 uint32_t ultimoLedIntMs = 0;
-bool     ledIntEstado  = false;
+bool     ledIntEstado   = false;
 
-float vbatAtualV     = 0.0f;
-int   contVbatBaixa  = 0;
+float vbatAtualV    = 0.0f;
+int   contVbatBaixa = 0;
 const int LEITURAS_CORTE_VBAT = 10; // 10 x 2 s = 20 s consecutivos abaixo do corte
 
 // =============================== UTILITARIOS ================================
@@ -144,15 +136,73 @@ void setLedInterno(bool aceso) {
   digitalWrite(PINO_LED_INT, aceso ? LOW : HIGH); // LOLIN32 Lite: ativo em LOW
 }
 
-void formatarDataHoraISO(char* out, size_t n) {
+// Formata hora local exata no padrao HH:MM:SS:mmm (e opcionalmente data DD/MM/AA)
+void formatarHoraLocalMs(char* out, size_t n, bool incluirData) {
   if (!relogioSinc) {
-    snprintf(out, n, "nao_sinc");
+    uint32_t ms = millis();
+    uint32_t s = ms / 1000;
+    snprintf(out, n, "%02lu:%02lu:%02lu:%03lu",
+             (unsigned long)((s / 3600) % 24),
+             (unsigned long)((s / 60) % 60),
+             (unsigned long)(s % 60),
+             (unsigned long)(ms % 1000));
     return;
   }
-  time_t agora = time(nullptr);
-  struct tm tmUtc;
-  gmtime_r(&agora, &tmUtc);
-  strftime(out, n, "%Y-%m-%dT%H:%M:%SZ", &tmUtc);
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  struct tm tmL;
+  gmtime_r(&tv.tv_sec, &tmL); // tv_sec ja esta deslocado para hora local do celular
+  int mmm = (int)(tv.tv_usec / 1000);
+  if (incluirData) {
+    snprintf(out, n, "%02d:%02d:%02d:%03d %02d/%02d/%02d",
+             tmL.tm_hour, tmL.tm_min, tmL.tm_sec, mmm,
+             tmL.tm_mday, tmL.tm_mon + 1, (tmL.tm_year + 1900) % 100);
+  } else {
+    snprintf(out, n, "%02d:%02d:%02d:%03d",
+             tmL.tm_hour, tmL.tm_min, tmL.tm_sec, mmm);
+  }
+}
+
+// Gera sufixo de nome de arquivo em hora local: HH-MM-SS_DD_MM_AA
+// (FAT32 nao permite ':' em nomes de arquivo; usa '-' no lugar de ':')
+void gerarSufixoArquivo(char* out, size_t n) {
+  if (!relogioSinc) {
+    for (int idx = 1; idx < 1000; idx++) {
+      char teste[48];
+      snprintf(teste, sizeof(teste), "/cont_semhora_%03d.csv", idx);
+      if (!SD.exists(teste)) {
+        snprintf(out, n, "semhora_%03d", idx);
+        return;
+      }
+    }
+    snprintf(out, n, "semhora_999");
+    return;
+  }
+
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  struct tm tmL;
+  gmtime_r(&tv.tv_sec, &tmL);
+
+  char base[32];
+  snprintf(base, sizeof(base), "%02d-%02d-%02d_%02d_%02d_%02d",
+           tmL.tm_hour, tmL.tm_min, tmL.tm_sec,
+           tmL.tm_mday, tmL.tm_mon + 1, (tmL.tm_year + 1900) % 100);
+
+  char teste[48];
+  snprintf(teste, sizeof(teste), "/cont_%s.csv", base);
+  if (!SD.exists(teste)) {
+    snprintf(out, n, "%s", base);
+    return;
+  }
+  for (int dup = 2; dup < 100; dup++) {
+    snprintf(teste, sizeof(teste), "/cont_%s_%d.csv", base, dup);
+    if (!SD.exists(teste)) {
+      snprintf(out, n, "%s_%d", base, dup);
+      return;
+    }
+  }
+  snprintf(out, n, "%s", base);
 }
 
 float lerBateriaV() {
@@ -173,8 +223,7 @@ static inline uint16_t lerCanalMedia(int pino) {
 }
 
 void recalibrarBase() {
-  bool irAntes = ledsIrLigados;
-  if (!usarModulacao && !irAntes) {
+  if (!usarModulacao && !ledsIrLigados) {
     ledsIrLigados = true;
     digitalWrite(PINO_LEDS_IR, HIGH);
     delay(80);
@@ -192,17 +241,12 @@ void recalibrarBase() {
 // =============================== FLASH (NVS) ================================
 void syncConfigurableVariables() {
   configurableVariables[0].intValue   = numSensores;
-  configurableVariables[1].floatValue = posZ[0];
-  configurableVariables[2].floatValue = posZ[1];
-  configurableVariables[3].floatValue = posZ[2];
-  configurableVariables[4].floatValue = alturaMm;
-  configurableVariables[5].floatValue = bloqueioLed;
-  configurableVariables[6].floatValue = vbatCorte;
-  configurableVariables[7].floatValue = fatorVbat;
-  configurableVariables[8].intValue   = minArquivo;
-  configurableVariables[9].intValue   = usarModulacao;
-  configurableVariables[10].intValue  = autoGravar;
-  strncpy(configurableVariables[11].stringValue, notaSessao, sizeof(configurableVariables[11].stringValue) - 1);
+  configurableVariables[1].intValue   = minArquivo;
+  configurableVariables[2].floatValue = bloqueioLed;
+  configurableVariables[3].floatValue = vbatCorte;
+  configurableVariables[4].floatValue = fatorVbat;
+  configurableVariables[5].intValue   = usarModulacao;
+  configurableVariables[6].intValue   = autoGravar;
 }
 
 void loadParamsFromFlash() {
@@ -211,19 +255,12 @@ void loadParamsFromFlash() {
     return;
   }
   numSensores   = preferences.getInt("num_sensores",   numSensores);
-  posZ[0]       = preferences.getFloat("z1",           posZ[0]);
-  posZ[1]       = preferences.getFloat("z2",           posZ[1]);
-  posZ[2]       = preferences.getFloat("z3",           posZ[2]);
-  alturaMm      = preferences.getFloat("altura_mm",    alturaMm);
+  minArquivo    = preferences.getInt("min_arquivo",    minArquivo);
   bloqueioLed   = preferences.getFloat("bloqueio_led", bloqueioLed);
   vbatCorte     = preferences.getFloat("vbat_corte",   vbatCorte);
   fatorVbat     = preferences.getFloat("fator_vbat",   fatorVbat);
-  minArquivo    = preferences.getInt("min_arquivo",    minArquivo);
   usarModulacao = preferences.getInt("usar_modulacao", usarModulacao);
   autoGravar    = preferences.getInt("auto_gravar",    autoGravar);
-  String nota   = preferences.getString("nota_sessao", "");
-  strncpy(notaSessao, nota.c_str(), sizeof(notaSessao) - 1);
-  notaSessao[sizeof(notaSessao) - 1] = '\0';
   preferences.end();
 
   numSensores = constrain(numSensores, 1, 3);
@@ -235,44 +272,28 @@ void loadParamsFromFlash() {
 void saveParamToFlash(const char* varName) {
   if (!preferences.begin(PREFS_NAMESPACE, false)) return;
   if      (strcmp(varName, "num_sensores")   == 0) preferences.putInt("num_sensores", numSensores);
-  else if (strcmp(varName, "z1")             == 0) preferences.putFloat("z1", posZ[0]);
-  else if (strcmp(varName, "z2")             == 0) preferences.putFloat("z2", posZ[1]);
-  else if (strcmp(varName, "z3")             == 0) preferences.putFloat("z3", posZ[2]);
-  else if (strcmp(varName, "altura_mm")      == 0) preferences.putFloat("altura_mm", alturaMm);
+  else if (strcmp(varName, "min_arquivo")    == 0) preferences.putInt("min_arquivo", minArquivo);
   else if (strcmp(varName, "bloqueio_led")   == 0) preferences.putFloat("bloqueio_led", bloqueioLed);
   else if (strcmp(varName, "vbat_corte")     == 0) preferences.putFloat("vbat_corte", vbatCorte);
   else if (strcmp(varName, "fator_vbat")     == 0) preferences.putFloat("fator_vbat", fatorVbat);
-  else if (strcmp(varName, "min_arquivo")    == 0) preferences.putInt("min_arquivo", minArquivo);
   else if (strcmp(varName, "usar_modulacao") == 0) preferences.putInt("usar_modulacao", usarModulacao);
   else if (strcmp(varName, "auto_gravar")    == 0) preferences.putInt("auto_gravar", autoGravar);
-  else if (strcmp(varName, "nota_sessao")    == 0) preferences.putString("nota_sessao", notaSessao);
   preferences.end();
 }
 
 // ============================= CALLBACKS BLE ================================
 void onVariableChanged(const char* varName) {
   if      (strcmp(varName, "num_sensores")   == 0) numSensores   = configurableVariables[0].intValue;
-  else if (strcmp(varName, "z1")             == 0) posZ[0]       = configurableVariables[1].floatValue;
-  else if (strcmp(varName, "z2")             == 0) posZ[1]       = configurableVariables[2].floatValue;
-  else if (strcmp(varName, "z3")             == 0) posZ[2]       = configurableVariables[3].floatValue;
-  else if (strcmp(varName, "altura_mm")      == 0) alturaMm      = configurableVariables[4].floatValue;
-  else if (strcmp(varName, "bloqueio_led")   == 0) bloqueioLed   = configurableVariables[5].floatValue;
-  else if (strcmp(varName, "vbat_corte")     == 0) vbatCorte     = configurableVariables[6].floatValue;
-  else if (strcmp(varName, "fator_vbat")     == 0) fatorVbat     = configurableVariables[7].floatValue;
-  else if (strcmp(varName, "min_arquivo")    == 0) minArquivo    = configurableVariables[8].intValue;
+  else if (strcmp(varName, "min_arquivo")    == 0) minArquivo    = configurableVariables[1].intValue;
+  else if (strcmp(varName, "bloqueio_led")   == 0) bloqueioLed   = configurableVariables[2].floatValue;
+  else if (strcmp(varName, "vbat_corte")     == 0) vbatCorte     = configurableVariables[3].floatValue;
+  else if (strcmp(varName, "fator_vbat")     == 0) fatorVbat     = configurableVariables[4].floatValue;
   else if (strcmp(varName, "usar_modulacao") == 0) {
-    usarModulacao = configurableVariables[9].intValue;
+    usarModulacao = configurableVariables[5].intValue;
     reqIrState = ledsIrLigados;
     reqIrChange = true;
   }
-  else if (strcmp(varName, "auto_gravar")    == 0) autoGravar    = configurableVariables[10].intValue;
-  else if (strcmp(varName, "nota_sessao")    == 0) {
-    strncpy(notaSessao, configurableVariables[11].stringValue, sizeof(notaSessao) - 1);
-    notaSessao[sizeof(notaSessao) - 1] = '\0';
-    for (size_t i = 0; notaSessao[i]; i++) {
-      if (notaSessao[i] == '"' || notaSessao[i] == '\\') notaSessao[i] = '_';
-    }
-  }
+  else if (strcmp(varName, "auto_gravar")    == 0) autoGravar    = configurableVariables[6].intValue;
   saveParamToFlash(varName);
 }
 
@@ -291,16 +312,8 @@ void onBleCommand(const char* cmd, const char* arg) {
   } else if (strcmp(cmd, "ir_off") == 0) {
     reqIrState = false;
     reqIrChange = true;
-  } else if (strcmp(cmd, "mark") == 0) {
-    if (arg && strlen(arg) > 0) {
-      strncpy(reqMarkLabel, arg, sizeof(reqMarkLabel) - 1);
-      reqMarkLabel[sizeof(reqMarkLabel) - 1] = '\0';
-    } else {
-      strcpy(reqMarkLabel, "marcacao_ble");
-    }
-    reqMark = true;
   } else if (strcmp(cmd, "sync_time") == 0 && arg && strlen(arg) > 0) {
-    reqEpochSec = strtoll(arg, nullptr, 10);
+    reqLocalEpochMs = strtoll(arg, nullptr, 10);
     reqTimeSync = true;
   } else if (strcmp(cmd, "list_sd") == 0) {
     reqListSd = true;
@@ -316,13 +329,11 @@ void onStatusFill(JsonDocument& doc) {
   doc["sd_ok"] = sdOk ? 1 : 0;
   doc["ir_on"] = ledsIrLigados ? 1 : 0;
   doc["vbat"]  = roundf(vbatAtualV * 100.0f) / 100.0f;
-  doc["ses"]   = sessao;
-  doc["part"]  = (parte >= 0) ? parte : 0;
-  doc["ev"]    = (uint32_t)eventosSessao;
   doc["lost"]  = (uint32_t)perdidas;
   doc["b1"]    = baseS[0];
   doc["b2"]    = baseS[1];
   doc["b3"]    = baseS[2];
+  doc["file"]  = nomeArquivoAtual;
 }
 
 void onStreamStart() { streamAtivo = true; }
@@ -332,9 +343,6 @@ void onStreamStop()  { streamAtivo = false; }
 void tarefaAmostragem(void*) {
   const TickType_t periodo = pdMS_TO_TICKS(1000 / FS_HZ); // 5 ms
   TickType_t proximo = xTaskGetTickCount();
-
-  bool bloqueadoAnterior = false;
-  int64_t ultimoEventoUs = 0;
 
   for (;;) {
     vTaskDelayUntil(&proximo, periodo);
@@ -365,11 +373,12 @@ void tarefaAmostragem(void*) {
     }
 
     // Atualiza leituras recentes e LED externo de obstrucao (GPIO 2)
+    // So indica obstrucao quando os LEDs IR estao ligados (evita falso aceso com IR desligado)
     bool bloqueado = false;
     float fatorRestante = 1.0f - bloqueioLed;
     for (int c = 0; c < 3; c++) {
       ultS[c] = a.v[c];
-      if (c < nSens && baseS[c] >= BASE_MINIMA) {
+      if (ledsIrLigados && c < nSens && baseS[c] >= BASE_MINIMA) {
         if (a.v[c] <= (uint16_t)(baseS[c] * fatorRestante)) {
           bloqueado = true;
         }
@@ -378,13 +387,6 @@ void tarefaAmostragem(void*) {
 
     ultBloqueado = bloqueado;
     digitalWrite(PINO_LED_OBS, bloqueado ? HIGH : LOW);
-
-    // Contador simples de obstrucoes para telemetria no app (debounce 150 ms)
-    if (bloqueado && !bloqueadoAnterior && (a.t_us - ultimoEventoUs) > 150000LL) {
-      eventosSessao = eventosSessao + 1;
-      ultimoEventoUs = a.t_us;
-    }
-    bloqueadoAnterior = bloqueado;
 
     if (gravando && fila != nullptr) {
       if (xQueueSend(fila, &a, 0) != pdTRUE) {
@@ -403,83 +405,68 @@ bool inicializarSD() {
   return sdOk;
 }
 
-int proximaSessao() {
-  char nome[32];
-  for (int s = 1; s < 1000; s++) {
-    snprintf(nome, sizeof(nome), "/S%03d_P00.csv", s);
-    if (!SD.exists(nome)) return s;
-  }
-  return 999;
-}
-
-void escreverMeta(const char* nomeMeta) {
-  File m = SD.open(nomeMeta, FILE_WRITE);
-  if (!m) return;
-  char iso[32];
-  formatarDataHoraISO(iso, sizeof(iso));
-
-  m.printf("{\n  \"fs\": %d,\n  \"adc_bits\": 12,\n  \"modulated\": %s,\n",
-           FS_HZ, usarModulacao ? "true" : "false");
-  m.printf("  \"inbound_direction\": \"S1->S%d\",\n  \"source\": \"lolin32_lite_ble\",\n", numSensores);
-  m.printf("  \"signal_inverted_by_firmware\": %s,\n", SINAL_INVERTIDO ? "true" : "false");
-  m.printf("  \"session\": %d,\n  \"part\": %d,\n", sessao, parte);
-  m.printf("  \"datetime_utc\": \"%s\",\n", iso);
-  m.printf("  \"notes\": \"%s\",\n", notaSessao);
-  m.printf("  \"gates\": [\n");
-  for (int c = 0; c < numSensores; c++) {
-    m.printf("    {\"name\": \"S%d\", \"z\": %.1f, \"height\": %.1f, \"role\": \"motion\", \"pin\": %d}%s\n",
-             c + 1, posZ[c], alturaMm, PINO_SENSOR[c], (c < numSensores - 1) ? "," : "");
-  }
-  m.printf("  ]\n}\n");
-  m.close();
-}
-
 void descarregarBuffer() {
-  if (nbuf > 0 && arquivo) {
-    arquivo.write((const uint8_t*)bufCsv, nbuf);
+  if (nbuf > 0 && arquivoDados) {
+    arquivoDados.write((const uint8_t*)bufCsv, nbuf);
   }
   nbuf = 0;
 }
 
-bool abrirNovaParte() {
+void fecharParAtual() {
   descarregarBuffer();
-  if (arquivo) arquivo.close();
-  parte++;
+  if (arquivoDados) {
+    arquivoDados.flush();
+    arquivoDados.close();
+  }
+  if (arquivoLog) {
+    char fimStr[32];
+    formatarHoraLocalMs(fimStr, sizeof(fimStr), false);
+    arquivoLog.printf("Fim: %s\n", fimStr);
+    arquivoLog.flush();
+    arquivoLog.close();
+  }
+  nomeArquivoAtual[0] = '\0';
+}
 
-  char nome[32], nomeMeta[40];
-  snprintf(nome, sizeof(nome), "/S%03d_P%02d.csv", sessao, parte);
-  snprintf(nomeMeta, sizeof(nomeMeta), "/S%03d_P%02d.meta.json", sessao, parte);
+bool abrirNovoParArquivos() {
+  fecharParAtual();
 
-  arquivo = SD.open(nome, FILE_WRITE);
-  if (!arquivo) {
-    Serial.println("SD: erro ao criar arquivo CSV.");
+  char sufixo[36];
+  gerarSufixoArquivo(sufixo, sizeof(sufixo));
+
+  char pathDados[64];
+  char pathLog[64];
+  snprintf(pathDados, sizeof(pathDados), "/cont_%s.csv", sufixo);
+  snprintf(pathLog,   sizeof(pathLog),   "/log_%s.txt",  sufixo);
+
+  arquivoDados = SD.open(pathDados, FILE_WRITE);
+  if (!arquivoDados) {
+    Serial.printf("SD: erro ao criar %s\n", pathDados);
     sdOk = false;
     return false;
   }
 
-  char iso[32];
-  formatarDataHoraISO(iso, sizeof(iso));
-  arquivo.printf("# antflow lolin32 ble | sessao %d parte %d | fs %d Hz | %d sensor(es) | utc %s\n",
-                 sessao, parte, FS_HZ, numSensores, iso);
-  arquivo.print("t_us");
-  for (int c = 0; c < numSensores; c++) arquivo.printf(",S%d", c + 1);
-  arquivo.print("\n");
-  arquivo.flush();
+  // Cabecalho simples: t,s1,s2,s3 (conforme numSensores)
+  arquivoDados.print("t");
+  for (int c = 0; c < numSensores; c++) {
+    arquivoDados.printf(",s%d", c + 1);
+  }
+  arquivoDados.print("\n");
+  arquivoDados.flush();
 
-  escreverMeta(nomeMeta);
-  Serial.printf("SD: gravando %s\n", nome);
+  // Arquivo de log correspondente com horario local exato (HH:MM:SS:mmm)
+  arquivoLog = SD.open(pathLog, FILE_WRITE);
+  if (arquivoLog) {
+    char iniStr[32];
+    formatarHoraLocalMs(iniStr, sizeof(iniStr), false);
+    arquivoLog.printf("Inicio: %s\n", iniStr);
+    arquivoLog.flush();
+  }
+
+  snprintf(nomeArquivoAtual, sizeof(nomeArquivoAtual), "cont_%s.csv", sufixo);
+  primeiroPontoArquivo = true;
+  Serial.printf("SD: gravando %s + %s\n", pathDados, pathLog);
   return true;
-}
-
-void registrarEventoSinc(const char* etiqueta) {
-  if (!arquivoSinc) return;
-  int64_t agoraUs = esp_timer_get_time();
-  double dtSec = primeiraAmostra ? 0.0 : (agoraUs - t0SessaoUs) / 1e6;
-  char iso[32];
-  formatarDataHoraISO(iso, sizeof(iso));
-  arquivoSinc.printf("%lu,%.3f,%s,%s,%.2f\n",
-                     (unsigned long)(uint32_t)agoraUs, dtSec, iso, etiqueta, vbatAtualV);
-  arquivoSinc.flush();
 }
 
 bool iniciarGravacao() {
@@ -499,57 +486,51 @@ bool iniciarGravacao() {
     recalibrarBase();
   }
 
-  xQueueReset(fila);
+  if (fila) xQueueReset(fila);
   perdidas = 0;
-  eventosSessao = 0;
-  primeiraAmostra = true;
-  parte = -1;
-  sessao = proximaSessao();
+  primeiroPontoSessao = true;
 
-  if (!abrirNovaParte()) {
+  if (!abrirNovoParArquivos()) {
     return false;
   }
 
-  char nomeSinc[32];
-  snprintf(nomeSinc, sizeof(nomeSinc), "/S%03d_sinc.csv", sessao);
-  arquivoSinc = SD.open(nomeSinc, FILE_WRITE);
-  if (arquivoSinc) {
-    arquivoSinc.print("t_us,t_s_desde_inicio,datetime_utc,evento,bateria_V\n");
-    registrarEventoSinc("inicio_sessao");
+  ultimoFlushMs = millis();
+  gravando = true;
+  Serial.println("Gravacao iniciada.");
+  return true;
+}
+
+void gravarLinhaAmostra(const Amostra& a) {
+  if (primeiroPontoSessao) {
+    t0SessaoUs = a.t_us;
+    primeiroPontoSessao = false;
+  }
+  if (primeiroPontoArquivo) {
+    t0ArquivoUs = a.t_us;
+    primeiroPontoArquivo = false;
   }
 
-  ultimoFlushMs = millis();
-  ultimoSincMs  = millis();
-  gravando = true;
-  Serial.printf("Gravacao iniciada: sessao S%03d\n", sessao);
-  return true;
+  uint32_t tMs = (uint32_t)((a.t_us - t0ArquivoUs) / 1000LL);
+  nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, "%lu", (unsigned long)tMs);
+  for (int c = 0; c < numSensores; c++) {
+    nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, ",%u", a.v[c]);
+  }
+  bufCsv[nbuf++] = '\n';
+  if (nbuf > sizeof(bufCsv) - 64) {
+    descarregarBuffer();
+  }
 }
 
 void pararGravacao(const char* motivo) {
   if (!gravando) return;
   gravando = false;
 
-  // Drena o restante da fila
+  // Drena o restante da fila antes de fechar
   Amostra a;
-  while (xQueueReceive(fila, &a, 0) == pdTRUE) {
-    if (primeiraAmostra) { t0SessaoUs = a.t_us; primeiraAmostra = false; }
-    nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, "%lu", (unsigned long)(uint32_t)a.t_us);
-    for (int c = 0; c < numSensores; c++) {
-      nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, ",%u", a.v[c]);
-    }
-    bufCsv[nbuf++] = '\n';
-    if (nbuf > sizeof(bufCsv) - 64) descarregarBuffer();
+  while (fila && xQueueReceive(fila, &a, 0) == pdTRUE) {
+    gravarLinhaAmostra(a);
   }
-  descarregarBuffer();
-
-  if (arquivo) {
-    arquivo.flush();
-    arquivo.close();
-  }
-  if (arquivoSinc) {
-    registrarEventoSinc(motivo);
-    arquivoSinc.close();
-  }
+  fecharParAtual();
   setLedInterno(false);
   Serial.printf("Gravacao encerrada (%s).\n", motivo);
 }
@@ -569,7 +550,6 @@ void enviarListaSD() {
 
     File root = SD.open("/");
     int totalArq = 0;
-    // Guarda ate 14 arquivos recentes para caber folgado no MTU 512
     const int MAX_SHOW = 14;
     String nomes[MAX_SHOW];
     uint32_t tamsKB[MAX_SHOW];
@@ -611,7 +591,6 @@ void entrarEmDeepSleep(const char* motivo) {
   pararGravacao(motivo);
   SD.end();
 
-  // Desliga LEDs IR (zera ~63 mA dos 3 TIL32) e mantem LOW durante o sono
   ledsIrLigados = false;
   digitalWrite(PINO_LEDS_IR, LOW);
   gpio_hold_en((gpio_num_t)PINO_LEDS_IR);
@@ -620,7 +599,6 @@ void entrarEmDeepSleep(const char* motivo) {
   setLedInterno(false);
   delay(100);
 
-  // Sem wakeup automatico: acorda no botao RST ou religando a chave SW1
   esp_deep_sleep_start();
 }
 
@@ -629,7 +607,6 @@ void setup() {
   Serial.begin(115200);
   delay(200);
 
-  // Libera hold de deep sleep anterior (se houver)
   gpio_hold_dis((gpio_num_t)PINO_LEDS_IR);
 
   pinMode(PINO_SD_CS, OUTPUT);
@@ -645,14 +622,13 @@ void setup() {
   digitalWrite(PINO_LEDS_IR, HIGH);
   ledsIrLigados = true;
 
-  // ADC: 12 bits, atenuacao 11 dB (ate ~3,1 V)
   analogReadResolution(12);
   for (int c = 0; c < 3; c++) analogSetPinAttenuation(PINO_SENSOR[c], ADC_11db);
   analogSetPinAttenuation(PINO_BATERIA, ADC_11db);
 
   loadParamsFromFlash();
 
-  // Inicializa BLE primeiro (garante memoria contigua limpa para o Bluedroid no Nucleo 0)
+  // Inicializa BLE primeiro (memoria contigua limpa para o Bluedroid no Nucleo 0)
   ewbServer.setPassword(AUTH_PASSWORD);
   ewbServer.setOnVariableChangeCallback(onVariableChanged);
   ewbServer.setOnCommandCallback(onBleCommand);
@@ -660,7 +636,7 @@ void setup() {
   ewbServer.begin(DEVICE_NAME, configurableVariables, numConfigurableVariables);
   ewbServer.setStreamCallbacks(onStreamStart, onStreamStop);
 
-  // Inicializa fila de amostras (6 s de folga = ~19 KB) e tarefa 200 Hz no Nucleo 1
+  // Fila de amostras (6 s de folga = ~19 KB) e tarefa 200 Hz no Nucleo 1
   fila = xQueueCreate(FS_HZ * 6, sizeof(Amostra));
   if (!fila) {
     Serial.println("ERRO: memoria insuficiente para a fila de amostras!");
@@ -671,7 +647,6 @@ void setup() {
   recalibrarBase();
   vbatAtualV = lerBateriaV();
 
-  // Tenta montar o SD (nao trava se estiver sem cartao)
   inicializarSD();
 
   if (autoGravar && sdOk) {
@@ -684,15 +659,17 @@ void setup() {
 void loop() {
   uint32_t agoraMs = millis();
 
-  // 1. Processa comandos pendentes recebidos via BLE (com seguranca no loop)
+  // 1. Comandos recebidos via BLE
   if (reqTimeSync) {
     reqTimeSync = false;
     struct timeval tv;
-    tv.tv_sec  = (time_t)reqEpochSec;
-    tv.tv_usec = 0;
+    tv.tv_sec  = (time_t)(reqLocalEpochMs / 1000LL);
+    tv.tv_usec = (suseconds_t)((reqLocalEpochMs % 1000LL) * 1000LL);
     settimeofday(&tv, nullptr);
     relogioSinc = true;
-    Serial.printf("Relogio sincronizado via BLE: epoch=%lld\n", (long long)reqEpochSec);
+    char hStr[32];
+    formatarHoraLocalMs(hStr, sizeof(hStr), true);
+    Serial.printf("Hora local sincronizada via BLE: %s\n", hStr);
   }
   if (reqIrChange) {
     reqIrChange = false;
@@ -712,13 +689,6 @@ void loop() {
   if (reqRecStop) {
     reqRecStop = false;
     pararGravacao("parada_ble");
-  }
-  if (reqMark) {
-    reqMark = false;
-    if (gravando) {
-      registrarEventoSinc(reqMarkLabel);
-      Serial.printf("Marcacao registrada: %s\n", reqMarkLabel);
-    }
   }
   if (reqListSd) {
     reqListSd = false;
@@ -740,42 +710,28 @@ void loop() {
   if (gravando) {
     Amostra a;
     int processadas = 0;
-    while (processadas < 80 && xQueueReceive(fila, &a, 0) == pdTRUE) {
+    while (processadas < 80 && fila && xQueueReceive(fila, &a, 0) == pdTRUE) {
       processadas++;
-      if (primeiraAmostra) {
-        t0SessaoUs = a.t_us;
-        primeiraAmostra = false;
-      }
 
-      int64_t decorridoSec = (a.t_us - t0SessaoUs) / 1000000LL;
-      if (decorridoSec >= (int64_t)(parte + 1) * (int64_t)minArquivo * 60LL) {
-        if (!abrirNovaParte()) {
-          pararGravacao("erro_sd");
-          break;
+      // Rotacao automatica de arquivo a cada min_arquivo minutos
+      if (!primeiroPontoArquivo) {
+        int64_t decorridoArqMs = (a.t_us - t0ArquivoUs) / 1000LL;
+        if (decorridoArqMs >= (int64_t)minArquivo * 60000LL) {
+          if (!abrirNovoParArquivos()) {
+            pararGravacao("erro_sd");
+            break;
+          }
         }
       }
 
-      nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, "%lu", (unsigned long)(uint32_t)a.t_us);
-      for (int c = 0; c < numSensores; c++) {
-        nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, ",%u", a.v[c]);
-      }
-      bufCsv[nbuf++] = '\n';
-      if (nbuf > sizeof(bufCsv) - 64) {
-        descarregarBuffer();
-      }
+      gravarLinhaAmostra(a);
     }
 
     // Flush seguro a cada 5 s
     if (agoraMs - ultimoFlushMs >= 5000) {
       descarregarBuffer();
-      if (arquivo) arquivo.flush();
+      if (arquivoDados) arquivoDados.flush();
       ultimoFlushMs = agoraMs;
-    }
-
-    // Registro periodico de bateria em *_sinc.csv a cada 60 s
-    if (agoraMs - ultimoSincMs >= 60000) {
-      registrarEventoSinc("periodico");
-      ultimoSincMs = agoraMs;
     }
   }
 
@@ -784,7 +740,6 @@ void loop() {
     ultimoVbatMs = agoraMs;
     vbatAtualV = lerBateriaV();
 
-    // So aciona protecao se houver bateria conectada (> 2,2 V) abaixo do corte por 20 s
     if (vbatAtualV > 2.20f && vbatAtualV <= vbatCorte) {
       contVbatBaixa++;
       Serial.printf("ATENCAO: bateria baixa %.2f V (%d/%d)\n", vbatAtualV, contVbatBaixa, LEITURAS_CORTE_VBAT);
@@ -796,16 +751,15 @@ void loop() {
     }
   }
 
-  // 4. Telemetria em tempo real via BLE (~10 Hz) quando cliente ativar stream
+  // 4. Telemetria em tempo real via BLE (~10 Hz)
   if (streamAtivo && ewbServer.isClientConnected() && (agoraMs - ultimoStreamMs >= 100)) {
     ultimoStreamMs = agoraMs;
-    int64_t tSec = (gravando && !primeiraAmostra)
+    int64_t tSec = (gravando && !primeiroPontoSessao)
                    ? ((esp_timer_get_time() - t0SessaoUs) / 1000000LL) : 0;
     char pkt[240];
     snprintf(pkt, sizeof(pkt),
       "{\"type\":\"tel\",\"s\":[%u,%u,%u],\"b\":[%u,%u,%u],\"obs\":%d,"
-      "\"vbat\":%.2f,\"rec\":%d,\"sd\":%d,\"ir\":%d,\"ses\":%d,\"part\":%d,"
-      "\"t_s\":%ld,\"ev\":%lu,\"lost\":%lu}",
+      "\"vbat\":%.2f,\"rec\":%d,\"sd\":%d,\"ir\":%d,\"t_s\":%ld,\"file\":\"%s\"}",
       ultS[0], ultS[1], ultS[2],
       baseS[0], baseS[1], baseS[2],
       ultBloqueado ? 1 : 0,
@@ -813,11 +767,8 @@ void loop() {
       gravando ? 1 : 0,
       sdOk ? 1 : 0,
       ledsIrLigados ? 1 : 0,
-      sessao,
-      (parte >= 0) ? parte : 0,
       (long)tSec,
-      (unsigned long)eventosSessao,
-      (unsigned long)perdidas
+      nomeArquivoAtual
     );
     ewbServer.sendStreamData((const uint8_t*)pkt, strlen(pkt));
   }

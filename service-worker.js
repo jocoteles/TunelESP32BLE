@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tunel-atta-pwa-v1.1';
+const CACHE_NAME = 'tunel-atta-pwa-v2.0';
 const ASSETS = [
   './',
   './index.html',

@@ -5,36 +5,42 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Túnel Atta — Controle BLE</title>
   <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#0b1410">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <style>
     :root {
-      --bg: #0b1410;
-      --bg-grad: #12241b;
-      --surface: rgba(18, 33, 26, 0.88);
-      --surface-2: rgba(25, 46, 36, 0.72);
-      --border: rgba(74, 222, 128, 0.18);
-      --border-strong: rgba(74, 222, 128, 0.45);
-      --primary: #4ade80;
-      --primary-dark: #16a34a;
-      --s1: #4ade80;
-      --s2: #38bdf8;
-      --s3: #fbbf24;
-      --warn: #f59e0b;
-      --danger: #f87171;
-      --text: #e7f3ec;
-      --dim: #8aa596;
+      --bg: #f3f5f8;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --ok: #16a34a;
+      --ok-soft: #f0fdf4;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --s1: #16a34a;
+      --s2: #2563eb;
+      --s3: #ea580c;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --muted: #64748b;
       --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
       --radius: 14px;
-      --tr: all 0.2s ease;
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 12px rgba(15, 23, 42, 0.04);
+      --tr: all 0.18s ease;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at top center, var(--bg-grad) 0%, var(--bg) 65%);
+      background: var(--bg);
       color: var(--text);
       min-height: 100vh;
       padding: 16px 14px 48px;
@@ -50,12 +56,17 @@
 
     /* Header */
     header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
       margin-bottom: 14px;
-      padding: 4px 2px;
     }
 
     .brand {
@@ -65,35 +76,34 @@
     }
 
     .brand-badge {
-      width: 38px;
-      height: 38px;
+      width: 36px;
+      height: 36px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #166534, #4ade80);
+      background: linear-gradient(135deg, #2563eb, #16a34a);
       display: grid;
       place-items: center;
       font-weight: 800;
-      color: #07120c;
-      font-size: 0.95rem;
+      color: #ffffff;
+      font-size: 0.9rem;
       letter-spacing: -0.5px;
-      box-shadow: 0 4px 14px rgba(74, 222, 128, 0.25);
     }
 
     .brand h1 {
-      font-size: 1.15rem;
+      font-size: 1.05rem;
       font-weight: 700;
-      letter-spacing: 0.3px;
       color: var(--text);
+      line-height: 1.2;
     }
 
     .brand .sub {
       font-size: 0.74rem;
-      color: var(--dim);
+      color: var(--muted);
     }
 
     .top-pills {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-wrap: wrap;
       justify-content: flex-end;
     }
@@ -104,91 +114,93 @@
       gap: 6px;
       padding: 5px 10px;
       border-radius: 999px;
-      font-size: 0.75rem;
+      font-size: 0.76rem;
       font-weight: 600;
-      background: var(--surface);
+      background: var(--surface-subtle);
       border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-family: var(--mono);
       font-variant-numeric: tabular-nums;
     }
+
+    .pill-state { font-family: inherit; }
 
     .dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--danger);
-      box-shadow: 0 0 8px var(--danger);
+      background: #94a3b8;
     }
-    .dot.ok { background: var(--primary); box-shadow: 0 0 8px var(--primary); }
-    .dot.rec { background: #ef4444; box-shadow: 0 0 10px #ef4444; animation: pulse 1.2s infinite; }
-    .dot.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+    .dot.ok { background: var(--ok); }
+    .dot.rec { background: var(--danger); animation: pulse 1.2s infinite; }
 
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(0.85); }
+      50% { opacity: 0.4; transform: scale(0.85); }
     }
 
-    /* Tabs */
+    /* Segmented Tabs */
     .tabs-nav {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
+      gap: 4px;
       margin-bottom: 16px;
-      background: rgba(10, 20, 15, 0.7);
-      padding: 5px;
+      background: #e6ebf2;
+      padding: 4px;
       border-radius: 12px;
-      border: 1px solid var(--border);
     }
 
     .tab-btn {
       background: transparent;
-      border: 1px solid transparent;
-      color: var(--dim);
-      padding: 10px 6px;
-      border-radius: 8px;
+      border: none;
+      color: var(--text-secondary);
+      padding: 9px 6px;
+      border-radius: 9px;
       cursor: pointer;
       font-weight: 600;
-      font-size: 0.82rem;
+      font-size: 0.83rem;
       transition: var(--tr);
     }
 
     .tab-btn.active {
-      background: rgba(74, 222, 128, 0.14);
-      border-color: var(--border-strong);
+      background: var(--surface);
       color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
     }
 
     .tab-btn:disabled {
-      opacity: 0.35;
+      opacity: 0.4;
       cursor: not-allowed;
     }
 
-    .tab-content { display: none; animation: fadeIn 0.25s ease; }
+    .tab-content { display: none; animation: fadeIn 0.2s ease; }
     .tab-content.active { display: block; }
 
     @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
+      from { opacity: 0; transform: translateY(4px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Cards & Layout */
+    /* Cards */
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 16px;
       margin-bottom: 14px;
-      box-shadow: 0 10px 26px -16px rgba(0, 0, 0, 0.7);
+      box-shadow: var(--shadow);
     }
 
     .card-title {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-bottom: 12px;
       font-size: 0.92rem;
       font-weight: 700;
-      color: var(--primary);
-      letter-spacing: 0.2px;
+      color: var(--text);
     }
 
     .grid-2 {
@@ -200,46 +212,6 @@
       .grid-2 { grid-template-columns: 1fr 1fr; }
     }
 
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-    @media (min-width: 560px) {
-      .stats-grid { grid-template-columns: repeat(4, 1fr); }
-    }
-
-    .stat-box {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 11px 12px;
-    }
-
-    .stat-label {
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--dim);
-      margin-bottom: 4px;
-    }
-
-    .stat-val {
-      font-family: var(--mono);
-      font-size: 1.08rem;
-      font-weight: 700;
-      color: var(--text);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .stat-sub {
-      font-size: 0.72rem;
-      color: var(--dim);
-      margin-top: 2px;
-      font-variant-numeric: tabular-nums;
-    }
-
     /* Inputs & Buttons */
     input[type="password"],
     input[type="text"],
@@ -248,8 +220,8 @@
       width: 100%;
       padding: 10px 12px;
       border-radius: 9px;
-      border: 1px solid var(--border);
-      background: rgba(7, 15, 11, 0.75);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
       color: var(--text);
       font-family: inherit;
       font-size: 0.92rem;
@@ -261,50 +233,64 @@
 
     input:focus, select:focus {
       border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.14);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
     }
 
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
-      padding: 11px 16px;
+      gap: 7px;
+      padding: 10px 15px;
       border-radius: 10px;
       border: 1px solid var(--border-strong);
-      background: rgba(74, 222, 128, 0.12);
-      color: var(--primary);
-      font-weight: 700;
-      font-size: 0.88rem;
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.86rem;
       cursor: pointer;
       transition: var(--tr);
     }
-    .btn:hover:not(:disabled) { background: rgba(74, 222, 128, 0.22); }
+    .btn:hover:not(:disabled) { background: var(--surface-subtle); border-color: #94a3b8; }
     .btn:active:not(:disabled) { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .btn-primary {
       background: var(--primary);
-      color: #06140c;
+      color: #ffffff;
       border-color: var(--primary);
     }
-    .btn-primary:hover:not(:disabled) { background: #6ee79a; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+    .btn-ok {
+      background: var(--ok);
+      color: #ffffff;
+      border-color: var(--ok);
+    }
+    .btn-ok:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
 
     .btn-danger {
-      background: rgba(248, 113, 113, 0.14);
-      border-color: rgba(248, 113, 113, 0.5);
+      background: var(--danger-soft);
+      border-color: #fca5a5;
       color: var(--danger);
     }
-    .btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.25); }
+    .btn-danger:hover:not(:disabled) { background: #fee2e2; border-color: var(--danger); }
+
+    .btn-danger-solid {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #ffffff;
+    }
+    .btn-danger-solid:hover:not(:disabled) { background: #b91c1c; border-color: #b91c1c; }
 
     .btn-warn {
-      background: rgba(245, 158, 11, 0.14);
-      border-color: rgba(245, 158, 11, 0.5);
-      color: var(--warn);
+      background: var(--warn-soft);
+      border-color: #fcd34d;
+      color: #b45309;
     }
-    .btn-warn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.25); }
+    .btn-warn:hover:not(:disabled) { background: #fef3c7; border-color: var(--warn); }
 
-    .btn-sm { padding: 7px 11px; font-size: 0.78rem; border-radius: 8px; }
+    .btn-sm { padding: 7px 12px; font-size: 0.78rem; border-radius: 8px; }
     .btn-full { width: 100%; }
 
     .row { display: flex; gap: 8px; align-items: center; }
@@ -312,18 +298,19 @@
 
     /* Password field */
     .pass-wrap { position: relative; display: flex; align-items: center; }
-    .pass-wrap input { padding-right: 46px; }
+    .pass-wrap input { padding-right: 56px; }
     .pass-toggle {
       position: absolute;
       right: 8px;
       background: transparent;
       border: none;
-      color: var(--dim);
+      color: var(--muted);
       cursor: pointer;
       padding: 6px;
       font-size: 0.78rem;
       font-weight: 600;
     }
+    .pass-toggle:hover { color: var(--primary); }
 
     .check-row {
       display: flex;
@@ -331,7 +318,7 @@
       align-items: center;
       margin: 10px 0 14px;
       font-size: 0.82rem;
-      color: var(--dim);
+      color: var(--muted);
     }
 
     .check-row label {
@@ -339,31 +326,60 @@
       align-items: center;
       gap: 7px;
       cursor: pointer;
-      color: var(--text);
+      color: var(--text-secondary);
     }
 
     .link-btn {
       background: none;
       border: none;
-      color: var(--dim);
+      color: var(--muted);
       text-decoration: underline;
       cursor: pointer;
       font-size: 0.78rem;
     }
     .link-btn:hover { color: var(--danger); }
 
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.obs-on {
+      background: var(--danger-soft);
+      border-color: #fca5a5;
+      color: var(--danger);
+    }
+    .badge.sd-ok {
+      background: var(--ok-soft);
+      border-color: #bbf7d0;
+      color: var(--ok);
+    }
+    .badge.sd-err {
+      background: var(--danger-soft);
+      border-color: #fca5a5;
+      color: var(--danger);
+    }
+
     /* Canvas Oscilloscope */
     .scope-wrap {
-      background: #07100c;
+      background: var(--surface-subtle);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
 
     canvas#scope {
       width: 100%;
-      height: 185px;
+      height: 190px;
       display: block;
     }
 
@@ -375,7 +391,7 @@
       gap: 8px;
       margin-top: 6px;
       font-size: 0.74rem;
-      color: var(--dim);
+      color: var(--muted);
     }
 
     .legend-item {
@@ -383,13 +399,13 @@
       align-items: center;
       gap: 5px;
       font-family: var(--mono);
+      font-weight: 600;
+      color: var(--text-secondary);
     }
-    .swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+    .swatch { width: 11px; height: 3px; border-radius: 2px; display: inline-block; }
 
     /* Sensor Bars */
-    .sensor-row {
-      margin-bottom: 10px;
-    }
+    .sensor-row { margin-bottom: 11px; }
     .sensor-row:last-child { margin-bottom: 0; }
 
     .sensor-head {
@@ -399,12 +415,13 @@
       margin-bottom: 4px;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
     }
 
     .bar-track {
       width: 100%;
-      height: 11px;
-      background: rgba(255, 255, 255, 0.07);
+      height: 10px;
+      background: #e2e8f0;
       border-radius: 999px;
       overflow: hidden;
       position: relative;
@@ -422,54 +439,24 @@
       top: 0;
       bottom: 0;
       width: 2px;
-      background: rgba(248, 113, 113, 0.85);
+      background: var(--danger);
     }
-
-    .led-indicator {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.74rem;
-      font-weight: 700;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border);
-      color: var(--dim);
-    }
-    .led-indicator.on {
-      background: rgba(248, 113, 113, 0.18);
-      border-color: var(--danger);
-      color: var(--danger);
-    }
-
-    /* Quick mark chips */
-    .chip {
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: var(--dim);
-      font-size: 0.75rem;
-      cursor: pointer;
-      transition: var(--tr);
-    }
-    .chip:hover { border-color: var(--primary); color: var(--primary); }
 
     /* Params */
     .param-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 13px 14px;
+      padding: 14px;
+      box-shadow: var(--shadow);
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-    .param-label { font-size: 0.86rem; font-weight: 600; }
-    .param-current { font-size: 0.74rem; color: var(--dim); font-family: var(--mono); }
+    .param-label { font-size: 0.87rem; font-weight: 600; color: var(--text); }
+    .param-current { font-size: 0.75rem; color: var(--muted); font-family: var(--mono); }
     .param-current span { color: var(--primary); font-weight: 700; }
-    .param-info { font-size: 0.71rem; color: var(--dim); }
+    .param-info { font-size: 0.72rem; color: var(--muted); }
 
     /* SD File List */
     .file-table {
@@ -480,20 +467,27 @@
     }
     .file-table th, .file-table td {
       text-align: left;
-      padding: 7px 6px;
-      border-bottom: 1px solid rgba(74, 222, 128, 0.1);
+      padding: 8px 6px;
+      border-bottom: 1px solid var(--border);
     }
-    .file-table th { color: var(--dim); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; }
+    .file-table th { color: var(--muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; }
     .file-table td:last-child, .file-table th:last-child { text-align: right; }
 
     .note-box {
-      font-size: 0.78rem;
-      color: var(--dim);
+      font-size: 0.79rem;
+      color: var(--text-secondary);
       line-height: 1.5;
-      background: rgba(7, 15, 11, 0.55);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .file-pill {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 8px;
     }
 
     /* Toast */
@@ -502,14 +496,13 @@
       bottom: 18px;
       left: 50%;
       transform: translateX(-50%) translateY(90px);
-      background: #10241a;
-      color: var(--text);
+      background: #0f172a;
+      color: #ffffff;
       padding: 10px 20px;
       border-radius: 999px;
-      border: 1px solid var(--primary);
       font-size: 0.84rem;
       font-weight: 600;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
       transition: transform 0.25s ease;
       z-index: 1000;
       max-width: 92vw;
@@ -524,16 +517,19 @@
       <div class="brand">
         <div class="brand-badge">AT</div>
         <div>
-          <h1>Túnel Atta · BLE</h1>
-          <div class="sub">Contador Óptico 200 Hz · IC Lucas Duarte</div>
+          <h1>Túnel Atta</h1>
+          <div class="sub">Contador Óptico · 200 Hz</div>
         </div>
       </div>
       <div class="top-pills">
-        <div class="pill">
+        <div class="pill pill-state">
           <span id="top-dot" class="dot"></span>
           <span id="top-state">Offline</span>
         </div>
-        <div class="pill" id="top-bat-pill" style="display:none;">
+        <div class="pill" id="top-time-pill" style="display:none;" title="Tempo de sessão">
+          <span id="top-time">00:00:00</span>
+        </div>
+        <div class="pill" id="top-bat-pill" style="display:none;" title="Tensão da bateria">
           <span id="top-bat">-- V</span>
         </div>
       </div>
@@ -551,7 +547,7 @@
       <div class="card">
         <div class="card-title">
           <span>Acesso Bluetooth (BLE)</span>
-          <span id="conn-label" style="font-size:0.78rem; color:var(--dim);">Desconectado</span>
+          <span id="conn-label" style="font-size:0.78rem; color:var(--muted);">Desconectado</span>
         </div>
 
         <div class="pass-wrap">
@@ -567,54 +563,33 @@
           <button type="button" class="link-btn" onclick="clearSavedPass()">Limpar senha</button>
         </div>
 
-        <button id="connect-btn" class="btn btn-primary btn-full" style="padding:14px; font-size:0.96rem;">
+        <button id="connect-btn" class="btn btn-primary btn-full" style="padding:13px; font-size:0.95rem;">
           Conectar ao Túnel (Tunel-Atta-01)
         </button>
 
-        <p id="auth-msg" style="font-size:0.8rem; color:var(--dim); text-align:center; margin-top:12px;">
-          Requer Chrome ou Edge em Android/Desktop (HTTPS ou localhost).
+        <p id="auth-msg" style="font-size:0.8rem; color:var(--muted); text-align:center; margin-top:12px;">
+          Requer Chrome ou Edge em Android/Desktop via HTTPS.
         </p>
       </div>
 
       <div class="note-box">
-        <strong>Dica de campo:</strong> ao conectar, a data/hora do celular é sincronizada automaticamente com a ESP32 para carimbar o <code>.meta.json</code> e o <code>*_sinc.csv</code>. O LED externo (<code>GPIO 2</code>) permanece indicando obstrução (&ge; 80%) o tempo todo.
+        Ao conectar, a <strong>data e hora local</strong> do dispositivo é sincronizada automaticamente com a ESP32 (precisão em milissegundos) para nomear os arquivos <code>cont_*</code> / <code>log_*</code> no microSD.
       </div>
     </section>
 
     <!-- ================= ABA 2: MONITOR ================= -->
     <section id="tab-monitor" class="tab-content">
-      <div class="stats-grid">
-        <div class="stat-box">
-          <div class="stat-label">Bateria</div>
-          <div class="stat-val" id="m-vbat">-- V</div>
-          <div class="stat-sub" id="m-vbat-pct">--%</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Gravação SD</div>
-          <div class="stat-val" id="m-rec-state">STANDBY</div>
-          <div class="stat-sub" id="m-sessao">SD: --</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Tempo Sessão</div>
-          <div class="stat-val" id="m-time">00:00:00</div>
-          <div class="stat-sub" id="m-lost">Perdidas: 0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Obstruções</div>
-          <div class="stat-val" id="m-events">0</div>
-          <div class="stat-sub" id="m-ir-sub">LEDs IR: ON</div>
-        </div>
-      </div>
-
-      <!-- Controle rapido de gravacao e sincronia -->
       <div class="card">
         <div class="card-title">
-          <span>Controle de Coleta (200 Hz)</span>
-          <span id="m-led-obs" class="led-indicator">LED OBS: OFF</span>
+          <span>Controle de Coleta</span>
+          <div class="row-wrap">
+            <span id="m-sd-badge" class="badge">SD: --</span>
+            <span id="m-led-obs" class="badge">LED OBS: OFF</span>
+          </div>
         </div>
 
-        <div class="row-wrap" style="margin-bottom:12px;">
-          <button id="btn-rec-toggle" class="btn btn-primary" style="flex:1; min-width:170px;" onclick="toggleRecording()">
+        <div class="row-wrap">
+          <button id="btn-rec-toggle" class="btn btn-ok" style="flex:1; min-width:170px;" onclick="toggleRecording()">
             Iniciar Gravação
           </button>
           <button class="btn" onclick="sendCmd('recal', '', 'Linha de base recalibrada!')">
@@ -624,22 +599,9 @@
             Desligar IR
           </button>
         </div>
-
-        <div class="row" style="margin-bottom:8px;">
-          <input type="text" id="mark-label" placeholder="Etiqueta de sincronia (ex: inicio_video)" maxlength="32">
-          <button id="btn-mark" class="btn" style="white-space:nowrap;" onclick="sendMark()">
-            Marcar Sinc.
-          </button>
-        </div>
-        <div class="row-wrap">
-          <span style="font-size:0.73rem; color:var(--dim);">Atalhos:</span>
-          <button class="chip" onclick="quickMark('inicio_video')">Início Vídeo</button>
-          <button class="chip" onclick="quickMark('fim_video')">Fim Vídeo</button>
-          <button class="chip" onclick="quickMark('teste_folha')">Teste Folha</button>
-        </div>
+        <div id="m-file-info" class="file-pill" style="display:none;"></div>
       </div>
 
-      <!-- Osciloscopio + Barras dos 3 Sensores -->
       <div class="card">
         <div class="card-title">
           <span>Sensores Ópticos em Tempo Real</span>
@@ -654,7 +616,7 @@
               <span class="legend-item"><span class="swatch" style="background:var(--s2)"></span>S2</span>
               <span class="legend-item"><span class="swatch" style="background:var(--s3)"></span>S3</span>
             </div>
-            <span>Escala ADC 12 bits (0–4095) · alvo livre ~50%</span>
+            <span>ADC 12 bits (0–4095) · alvo livre ~50%</span>
           </div>
         </div>
 
@@ -771,56 +733,6 @@
           </div>
           <div class="param-info">Em 0, aguarda comando no app</div>
         </div>
-
-        <div class="param-card">
-          <div class="param-label">Altura dos feixes (mm)</div>
-          <div class="param-current">Atual: <span id="val-altura_mm">--</span> mm</div>
-          <div class="row">
-            <input type="number" id="input-altura_mm" min="1" max="50" step="0.5" value="6.0">
-            <button class="btn btn-primary btn-sm" onclick="handleSend('altura_mm', 'float')">ENVIAR</button>
-          </div>
-          <div class="param-info">Gravado no .meta.json (padrão 6.0 mm)</div>
-        </div>
-
-        <div class="param-card">
-          <div class="param-label">Posição z1 / S1 (mm)</div>
-          <div class="param-current">Atual: <span id="val-z1">--</span> mm</div>
-          <div class="row">
-            <input type="number" id="input-z1" min="-100" max="100" step="1" value="-20">
-            <button class="btn btn-primary btn-sm" onclick="handleSend('z1', 'float')">ENVIAR</button>
-          </div>
-          <div class="param-info">Slots: -40, -20, 0, +20, +40 mm</div>
-        </div>
-
-        <div class="param-card">
-          <div class="param-label">Posição z2 / S2 (mm)</div>
-          <div class="param-current">Atual: <span id="val-z2">--</span> mm</div>
-          <div class="row">
-            <input type="number" id="input-z2" min="-100" max="100" step="1" value="0">
-            <button class="btn btn-primary btn-sm" onclick="handleSend('z2', 'float')">ENVIAR</button>
-          </div>
-          <div class="param-info">Centro padrão: 0 mm</div>
-        </div>
-
-        <div class="param-card">
-          <div class="param-label">Posição z3 / S3 (mm)</div>
-          <div class="param-current">Atual: <span id="val-z3">--</span> mm</div>
-          <div class="row">
-            <input type="number" id="input-z3" min="-100" max="100" step="1" value="20">
-            <button class="btn btn-primary btn-sm" onclick="handleSend('z3', 'float')">ENVIAR</button>
-          </div>
-          <div class="param-info">Lado do ninho: +20 mm</div>
-        </div>
-
-        <div class="param-card">
-          <div class="param-label">Nota da Sessão (.meta.json)</div>
-          <div class="param-current">Atual: <span id="val-nota_sessao">--</span></div>
-          <div class="row">
-            <input type="text" id="input-nota_sessao" placeholder="ex: ninho_A_manha" maxlength="60">
-            <button class="btn btn-primary btn-sm" onclick="handleSend('nota_sessao', 'string')">ENVIAR</button>
-          </div>
-          <div class="param-info">Salvo na flash NVS da ESP32</div>
-        </div>
       </div>
     </section>
 
@@ -831,7 +743,7 @@
           <span>Cartão microSD</span>
           <button class="btn btn-sm" onclick="requestSdList()">Atualizar Lista</button>
         </div>
-        <div id="sd-summary" style="font-size:0.82rem; color:var(--dim); margin-bottom:10px;">
+        <div id="sd-summary" style="font-size:0.82rem; color:var(--muted); margin-bottom:10px;">
           Clique em "Atualizar Lista" para consultar os arquivos no cartão.
         </div>
         <table class="file-table">
@@ -842,7 +754,7 @@
             </tr>
           </thead>
           <tbody id="sd-files-body">
-            <tr><td colspan="2" style="color:var(--dim); text-align:center;">--</td></tr>
+            <tr><td colspan="2" style="color:var(--muted); text-align:center;">--</td></tr>
           </tbody>
         </table>
       </div>
@@ -859,13 +771,13 @@
             Entrar em Deep Sleep
           </button>
         </div>
-        <p style="font-size:0.75rem; color:var(--dim); margin-top:10px;">
-          O Deep Sleep fecha o cartão SD com segurança, apaga os 3 LEDs IR (<code>GPIO 25</code>) e desliga a ESP32. Para acordar, pressione <code>RST</code> ou desligue/ligue a chave da bateria.
+        <p style="font-size:0.76rem; color:var(--muted); margin-top:10px;">
+          O Deep Sleep fecha os arquivos no cartão SD, apaga os 3 LEDs IR (<code>GPIO 25</code>) e desliga a ESP32. Para acordar, pressione <code>RST</code> ou desligue/ligue a chave da bateria.
         </p>
       </div>
 
       <div class="note-box">
-        <strong>Pinagem LOLIN32 Lite (Rev 2):</strong><br>
+        <strong>Pinagem LOLIN32 Lite:</strong><br>
         <code>S1/S2/S3</code>: GPIO 34, 35, 32 &nbsp;|&nbsp;
         <code>VBAT</code>: GPIO 33 (100k/100k) &nbsp;|&nbsp;
         <code>IR</code>: GPIO 25 &nbsp;|&nbsp;
@@ -897,7 +809,6 @@
     let curBloqueioLed = 0.80;
     let curBases = [0, 0, 0];
 
-    // Buffer circular do osciloscopio (~15 s a 10 Hz = 150 pontos)
     const MAX_PTS = 150;
     const histS1 = [];
     const histS2 = [];
@@ -908,6 +819,8 @@
     const authMsg      = document.getElementById('auth-msg');
     const topDot       = document.getElementById('top-dot');
     const topState     = document.getElementById('top-state');
+    const topTimePill  = document.getElementById('top-time-pill');
+    const topTime      = document.getElementById('top-time');
     const topBatPill   = document.getElementById('top-bat-pill');
     const topBat       = document.getElementById('top-bat');
     const passInput    = document.getElementById('admin-pass');
@@ -922,7 +835,6 @@
       toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
     }
 
-    // Carrega senha salva no celular/navegador (observacao 3.1)
     (function restoreSavedPass() {
       try {
         const saved = localStorage.getItem(PASS_STORAGE_KEY);
@@ -1010,7 +922,7 @@
         return;
       }
       try {
-        authMsg.style.color = "var(--dim)";
+        authMsg.style.color = "var(--muted)";
         authMsg.textContent = "Procurando Túnel Atta...";
 
         bleDevice = await navigator.bluetooth.requestDevice({
@@ -1043,31 +955,29 @@
           return;
         }
 
-        // Senha confirmada -> salva localmente se marcado
         savePassIfEnabled();
 
-        // Subscreve notificacoes do canal de telemetria / respostas SD
         await streamDataChar.startNotifications();
         streamDataChar.addEventListener('characteristicvaluechanged', onStreamMessage);
 
-        // Sincroniza relogio real do celular -> ESP32
-        const epochSec = Math.floor(Date.now() / 1000);
-        await writeJsonPayload({ cmd: "sync_time", arg: String(epochSec) });
+        // Sincroniza data/hora LOCAL do celular em milissegundos (nao UTC)
+        const localEpochMs = Date.now() - new Date().getTimezoneOffset() * 60000;
+        await writeJsonPayload({ cmd: "sync_time", arg: String(localEpochMs) });
 
         connLabel.textContent = "Conectado";
-        connLabel.style.color = "var(--primary)";
+        connLabel.style.color = "var(--ok)";
         connectBtn.textContent = "Desconectar";
         connectBtn.classList.remove('btn-primary');
-        connectBtn.classList.add('btn-danger');
+        connectBtn.classList.add('btn-danger-solid');
+        topTimePill.style.display = "inline-flex";
         topBatPill.style.display = "inline-flex";
         setTabsEnabled(true);
         applyState(state);
 
-        authMsg.textContent = "Conectado e relógio sincronizado!";
-        authMsg.style.color = "var(--primary)";
+        authMsg.textContent = "Conectado e hora local sincronizada!";
+        authMsg.style.color = "var(--ok)";
         showToast("Conectado ao Túnel!");
 
-        // Abre direto a aba Monitor e liga o stream ao vivo
         switchTab('monitor');
         await setStream(true);
 
@@ -1088,12 +998,14 @@
       jsonChar = streamDataChar = streamCtrlChar = null;
 
       connLabel.textContent = "Desconectado";
-      connLabel.style.color = "var(--dim)";
+      connLabel.style.color = "var(--muted)";
       connectBtn.textContent = "Conectar ao Túnel (Tunel-Atta-01)";
-      connectBtn.classList.remove('btn-danger');
+      connectBtn.classList.remove('btn-danger-solid');
       connectBtn.classList.add('btn-primary');
       topDot.className = "dot";
       topState.textContent = "Offline";
+      topTime.textContent = "00:00:00";
+      topTimePill.style.display = "none";
       topBatPill.style.display = "none";
       setTabsEnabled(false);
       switchTab('connection');
@@ -1112,9 +1024,7 @@
       }
     }
 
-    function toggleStream() {
-      setStream(!isStreaming);
-    }
+    function toggleStream() { setStream(!isStreaming); }
 
     async function fetchState() {
       const data = await readJsonState();
@@ -1127,70 +1037,20 @@
       if (typeof d.bloqueio_led === 'number') curBloqueioLed = d.bloqueio_led;
       if (typeof d.b1 === 'number') curBases = [d.b1, d.b2, d.b3];
 
-      updateTopBar(d.rec, d.vbat);
-      updateControlsUI(d.rec, d.ir_on, d.sd_ok, d.ses, d.part, d.ev, d.lost);
+      updateTopBar(d.rec, d.vbat, undefined);
+      updateControlsUI(d.rec, d.ir_on, d.sd_ok, d.file);
 
-      // Atualiza inputs e rotulos da aba Parametros
       const keys = [
         'num_sensores', 'min_arquivo', 'bloqueio_led', 'vbat_corte',
-        'fator_vbat', 'usar_modulacao', 'auto_gravar', 'altura_mm',
-        'z1', 'z2', 'z3', 'nota_sessao'
+        'fator_vbat', 'usar_modulacao', 'auto_gravar'
       ];
       keys.forEach(k => {
         if (d[k] === undefined) return;
         const lbl = document.getElementById(`val-${k}`);
         const inp = document.getElementById(`input-${k}`);
-        if (lbl) lbl.textContent = (d[k] === "" ? "(vazio)" : d[k]);
+        if (lbl) lbl.textContent = d[k];
         if (inp && document.activeElement !== inp) inp.value = d[k];
       });
-    }
-
-    function updateTopBar(rec, vbat) {
-      if (rec) {
-        topDot.className = "dot rec";
-        topState.textContent = "GRAVANDO";
-      } else {
-        topDot.className = "dot ok";
-        topState.textContent = "STANDBY";
-      }
-      if (typeof vbat === 'number') {
-        topBat.textContent = vbat.toFixed(2) + " V";
-        topBat.style.color = vbat <= 3.45 ? "var(--danger)" : (vbat <= 3.65 ? "var(--warn)" : "var(--primary)");
-      }
-    }
-
-    function updateControlsUI(rec, irOn, sdOk, ses, part, ev, lost) {
-      isRecording = !!rec;
-      isIrOn = !!irOn;
-
-      const recBtn = document.getElementById('btn-rec-toggle');
-      const recState = document.getElementById('m-rec-state');
-      if (isRecording) {
-        recBtn.textContent = "Parar Gravação (Fechar SD)";
-        recBtn.className = "btn btn-danger";
-        recState.textContent = "GRAVANDO";
-        recState.style.color = "var(--danger)";
-      } else {
-        recBtn.textContent = "Iniciar Gravação";
-        recBtn.className = "btn btn-primary";
-        recState.textContent = "STANDBY";
-        recState.style.color = "var(--primary)";
-      }
-
-      const irBtn = document.getElementById('btn-ir-toggle');
-      irBtn.textContent = isIrOn ? "Desligar IR" : "Ligar IR";
-      irBtn.disabled = isRecording;
-      document.getElementById('m-ir-sub').textContent = `LEDs IR: ${isIrOn ? "ON" : "OFF"}`;
-
-      const sesTxt = sdOk
-        ? (isRecording ? `S${String(ses).padStart(3,'0')}_P${String(part).padStart(2,'0')}` : "SD OK (pronto)")
-        : "SD ausente!";
-      document.getElementById('m-sessao').textContent = sesTxt;
-      document.getElementById('m-sessao').style.color = sdOk ? "var(--dim)" : "var(--danger)";
-
-      if (ev !== undefined) document.getElementById('m-events').textContent = ev;
-      if (lost !== undefined) document.getElementById('m-lost').textContent = `Perdidas: ${lost}`;
-      document.getElementById('btn-mark').disabled = !isRecording;
     }
 
     function formatHMS(totalSec) {
@@ -1201,10 +1061,51 @@
       return [h, m, sec].map(v => String(v).padStart(2, '0')).join(':');
     }
 
-    function estimateBatteryPct(v) {
-      if (v <= 3.30) return 0;
-      if (v >= 4.20) return 100;
-      return Math.round(((v - 3.30) / (4.20 - 3.30)) * 100);
+    function updateTopBar(rec, vbat, tSec) {
+      if (rec) {
+        topDot.className = "dot rec";
+        topState.textContent = "GRAVANDO";
+      } else {
+        topDot.className = "dot ok";
+        topState.textContent = "STANDBY";
+      }
+      if (tSec !== undefined) {
+        topTime.textContent = formatHMS(tSec);
+      }
+      if (typeof vbat === 'number') {
+        topBat.textContent = vbat.toFixed(2) + " V";
+        topBat.style.color = vbat <= 3.45 ? "var(--danger)" : (vbat <= 3.65 ? "var(--warn)" : "var(--ok)");
+      }
+    }
+
+    function updateControlsUI(rec, irOn, sdOk, fileName) {
+      isRecording = !!rec;
+      isIrOn = !!irOn;
+
+      const recBtn = document.getElementById('btn-rec-toggle');
+      if (isRecording) {
+        recBtn.textContent = "Parar Gravação";
+        recBtn.className = "btn btn-danger-solid";
+      } else {
+        recBtn.textContent = "Iniciar Gravação";
+        recBtn.className = "btn btn-ok";
+      }
+
+      const irBtn = document.getElementById('btn-ir-toggle');
+      irBtn.textContent = isIrOn ? "Desligar IR" : "Ligar IR";
+      irBtn.disabled = isRecording;
+
+      const sdBadge = document.getElementById('m-sd-badge');
+      sdBadge.textContent = sdOk ? "SD OK" : "Sem SD";
+      sdBadge.className = "badge " + (sdOk ? "sd-ok" : "sd-err");
+
+      const fileInfo = document.getElementById('m-file-info');
+      if (isRecording && fileName) {
+        fileInfo.style.display = "block";
+        fileInfo.textContent = `Arquivo atual: ${fileName}`;
+      } else {
+        fileInfo.style.display = "none";
+      }
     }
 
     function onStreamMessage(event) {
@@ -1223,20 +1124,15 @@
       const [s1, s2, s3] = m.s || [0, 0, 0];
       if (m.b) curBases = m.b;
 
-      // Bateria
-      const v = m.vbat || 0;
-      document.getElementById('m-vbat').textContent = v.toFixed(2) + " V";
-      document.getElementById('m-vbat-pct').textContent = `~${estimateBatteryPct(v)}%`;
-      updateTopBar(m.rec, v);
-      updateControlsUI(m.rec, m.ir, m.sd, m.ses, m.part, m.ev, m.lost);
-      document.getElementById('m-time').textContent = formatHMS(m.t_s);
+      updateTopBar(m.rec, m.vbat, m.t_s);
+      updateControlsUI(m.rec, m.ir, m.sd, m.file);
 
-      // Indicador LED obstrucao (GPIO 2)
+      // LED OBS: so aceso quando LEDs IR estao ligados E ha obstrucao
       const ledEl = document.getElementById('m-led-obs');
-      ledEl.classList.toggle('on', !!m.obs);
-      ledEl.textContent = m.obs ? "LED OBS: ACESO" : "LED OBS: OFF";
+      const obsAtiva = !!(m.ir && m.obs);
+      ledEl.className = "badge" + (obsAtiva ? " obs-on" : "");
+      ledEl.textContent = !m.ir ? "LED OBS: IR OFF" : (obsAtiva ? "LED OBS: ACESO" : "LED OBS: OFF");
 
-      // Barras dos 3 sensores
       const vals = [s1, s2, s3];
       for (let i = 0; i < 3; i++) {
         const idx = i + 1;
@@ -1248,13 +1144,12 @@
         document.getElementById(`thr-s${idx}`).style.left = `${thrPct}%`;
       }
 
-      // Historico do osciloscopio
       histS1.push(s1); histS2.push(s2); histS3.push(s3);
       if (histS1.length > MAX_PTS) { histS1.shift(); histS2.shift(); histS3.shift(); }
       drawScope();
     }
 
-    // ================= OSCILOSCOPIO CANVAS PURO =================
+    // ================= OSCILOSCOPIO CANVAS PURO (TEMA CLARO) =================
     const scopeCanvas = document.getElementById('scope');
     const ctx = scopeCanvas.getContext('2d');
 
@@ -1276,8 +1171,8 @@
 
       ctx.clearRect(0, 0, w, h);
 
-      // Grade horizontal (0%, 25%, 50%, 75%, 100%)
-      ctx.strokeStyle = "rgba(74, 222, 128, 0.12)";
+      // Grade horizontal suave
+      ctx.strokeStyle = "#e2e8f0";
       ctx.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
         const y = (h - 14) * (i / 4) + 7;
@@ -1287,10 +1182,10 @@
         ctx.stroke();
       }
 
-      // Linha de referencia 50% (alvo feixe livre)
+      // Linha de referencia 50%
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.strokeStyle = "#94a3b8";
       ctx.beginPath();
       ctx.moveTo(0, h / 2);
       ctx.lineTo(w, h / 2);
@@ -1311,9 +1206,9 @@
         ctx.stroke();
       };
 
-      drawSeries(histS1, "#4ade80");
-      drawSeries(histS2, "#38bdf8");
-      drawSeries(histS3, "#fbbf24");
+      drawSeries(histS1, "#16a34a");
+      drawSeries(histS2, "#2563eb");
+      drawSeries(histS3, "#ea580c");
     }
 
     // ================= COMANDOS BLE =================
@@ -1332,28 +1227,13 @@
         if (!confirm("Parar a gravação e fechar os arquivos no microSD?")) return;
         sendCmd("rec_stop", "", "Gravação encerrada com segurança!");
       } else {
-        sendCmd("rec_start", "", "Iniciando nova sessão no microSD...");
+        sendCmd("rec_start", "", "Iniciando gravação no microSD...");
       }
     }
 
     function toggleIrLeds() {
-      if (isIrOn) sendCmd("ir_off", "", "LEDs IR desligados (standby).");
+      if (isIrOn) sendCmd("ir_off", "", "LEDs IR desligados.");
       else sendCmd("ir_on", "", "LEDs IR ligados.");
-    }
-
-    function sendMark() {
-      const inp = document.getElementById('mark-label');
-      const label = (inp.value || "marcacao_ble").trim().replace(/[,;"'\\]/g, "_");
-      sendCmd("mark", label, `Marcação '${label}' gravada!`);
-      inp.value = "";
-    }
-
-    function quickMark(label) {
-      if (!isRecording) {
-        showToast("Inicie a gravação antes de marcar sincronia.");
-        return;
-      }
-      sendCmd("mark", label, `Marcação '${label}' gravada!`);
     }
 
     async function handleSend(key, type) {
@@ -1361,9 +1241,8 @@
       let val = inp.value;
       if (type === 'int') val = parseInt(val, 10);
       else if (type === 'float') val = parseFloat(val);
-      else val = String(val).trim();
 
-      if ((type === 'int' || type === 'float') && Number.isNaN(val)) {
+      if (Number.isNaN(val)) {
         showToast("Valor numérico inválido.");
         return;
       }
@@ -1397,15 +1276,15 @@
       if (!msg.sd_ok) {
         summary.textContent = "Cartão microSD não detectado.";
         summary.style.color = "var(--danger)";
-        tbody.innerHTML = '<tr><td colspan="2" style="color:var(--dim); text-align:center;">Sem cartão</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="2" style="color:var(--muted); text-align:center;">Sem cartão</td></tr>';
         return;
       }
 
-      summary.style.color = "var(--primary)";
+      summary.style.color = "var(--ok)";
       summary.textContent = `Cartão OK · Usado: ${msg.used_mb} MB / ${msg.total_mb} MB · Total de arquivos: ${msg.total_files}`;
 
       if (!msg.files || msg.files.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="2" style="color:var(--dim); text-align:center;">Cartão vazio</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="2" style="color:var(--muted); text-align:center;">Cartão vazio</td></tr>';
         return;
       }
 
@@ -1416,7 +1295,7 @@
     }
 
     function confirmReboot() {
-      if (!confirm("Reiniciar a ESP32 agora? Se estiver gravando, o arquivo será fechado antes.")) return;
+      if (!confirm("Reiniciar a ESP32 agora? Se estiver gravando, os arquivos serão fechados antes.")) return;
       sendCmd("reboot", "", "Reiniciando ESP32...");
     }
 
@@ -1433,7 +1312,6 @@
       }
     });
 
-    // Registro do Service Worker (PWA instalavel)
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('service-worker.js').catch(() => {});
