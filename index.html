@@ -814,6 +814,7 @@
     let isIrOn = true;
     let isStreaming = false;
     let curBloqueioLed = 0.80;
+    let curVbatCorte = 3.30;
     let curBases = [0, 0, 0];
 
     const MAX_PTS = 150;
@@ -1045,6 +1046,7 @@
       isRecording = !!d.rec;
       isIrOn = !!d.ir_on;
       if (typeof d.bloqueio_led === 'number') curBloqueioLed = d.bloqueio_led;
+      if (typeof d.vbat_corte === 'number') curVbatCorte = d.vbat_corte;
       if (typeof d.b1 === 'number') curBases = [d.b1, d.b2, d.b3];
 
       updateTopBar(d.rec, d.vbat, undefined);
@@ -1071,6 +1073,31 @@
       return [h, m, sec].map(v => String(v).padStart(2, '0')).join(':');
     }
 
+    // Curva nao-linear de carga util LiPo/Li-Ion sob carga leve (~150 mA):
+    // 100% em 4,18 V (fim de carga da LOLIN32 Lite) | 0% em vbat_corte (padrao 3,30 V)
+    function estimateBatteryPct(v) {
+      const vMin = curVbatCorte || 3.30;
+      const vMax = 4.18;
+      if (v >= vMax) return 100;
+      if (v <= vMin) return 0;
+
+      const lut = [
+        [3.30, 0], [3.40, 2], [3.50, 6], [3.60, 12], [3.68, 22],
+        [3.73, 35], [3.78, 48], [3.84, 60], [3.92, 72], [4.00, 82],
+        [4.10, 92], [4.18, 100]
+      ];
+      const vNorm = 3.30 + ((v - vMin) / (vMax - vMin)) * (4.18 - 3.30);
+      for (let i = 1; i < lut.length; i++) {
+        if (vNorm <= lut[i][0]) {
+          const [v0, p0] = lut[i - 1];
+          const [v1, p1] = lut[i];
+          const t = (vNorm - v0) / (v1 - v0);
+          return Math.round(p0 + t * (p1 - p0));
+        }
+      }
+      return 100;
+    }
+
     function updateTopBar(rec, vbat, tSec) {
       if (rec) {
         topDot.className = "dot rec";
@@ -1083,8 +1110,9 @@
         topTime.textContent = formatHMS(tSec);
       }
       if (typeof vbat === 'number') {
-        topBat.textContent = vbat.toFixed(2) + " V";
-        topBat.style.color = vbat <= 3.45 ? "var(--danger)" : (vbat <= 3.65 ? "var(--warn)" : "var(--ok)");
+        const pct = estimateBatteryPct(vbat);
+        topBat.textContent = `${vbat.toFixed(2).replace('.', ',')}V (${pct}%)`;
+        topBat.style.color = pct <= 15 ? "var(--danger)" : (pct <= 35 ? "var(--warn)" : "var(--ok)");
       }
     }
 
