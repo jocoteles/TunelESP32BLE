@@ -223,11 +223,11 @@ void JsonCharacteristicCallbacks::onWrite(BLECharacteristic* pCharacteristic) {
 }
 
 void JsonCharacteristicCallbacks::onRead(BLECharacteristic* pCharacteristic) {
-  EWB_JSON_DOC(doc, 1024);
+  EWB_JSON_DOC(doc, 768);
   server->generateJsonState(doc);
-  String jsonString;
-  serializeJson(doc, jsonString);
-  pCharacteristic->setValue(jsonString.c_str());
+  char jsonBuf[512];
+  size_t n = serializeJson(doc, jsonBuf, sizeof(jsonBuf));
+  pCharacteristic->setValue((uint8_t*)jsonBuf, n);
 }
 
 StreamControlCallbacks::StreamControlCallbacks(StreamCallback onStart, StreamCallback onStop)

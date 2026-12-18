@@ -128,8 +128,11 @@ uint32_t ultimoLedIntMs = 0;
 bool     ledIntEstado   = false;
 
 float vbatAtualV    = 0.0f;
+volatile bool vbatNovaLeitura = false;
 int   contVbatBaixa = 0;
 const int LEITURAS_CORTE_VBAT = 10; // 10 x 2 s = 20 s consecutivos abaixo do corte
+uint32_t ultimoDiagMs = 0;
+uint32_t amostrasGravadas = 0;
 
 // =============================== UTILITARIOS ================================
 void setLedInterno(bool aceso) {
@@ -340,9 +343,15 @@ void onStreamStart() { streamAtivo = true; }
 void onStreamStop()  { streamAtivo = false; }
 
 // ======================== TAREFA 200 Hz (NUCLEO 1) ==========================
+// IMPORTANTE: TODAS as leituras do ADC1 (S1, S2, S3 e VBAT) acontecem APENAS
+// nesta tarefa, evitando concorrencia/deadlock no driver adc_oneshot (Core 3.x).
 void tarefaAmostragem(void*) {
   const TickType_t periodo = pdMS_TO_TICKS(1000 / FS_HZ); // 5 ms
   TickType_t proximo = xTaskGetTickCount();
+
+  uint16_t contTicksVbat = 0;
+  uint32_t somaVbatMv    = 0;
+  uint8_t  amostrasVbat  = 0;
 
   for (;;) {
     vTaskDelayUntil(&proximo, periodo);
@@ -369,6 +378,21 @@ void tarefaAmostragem(void*) {
     } else {
       for (int c = 0; c < nSens; c++) {
         a.v[c] = lerCanalMedia(PINO_SENSOR[c]);
+      }
+    }
+
+    // Mede VBAT (GPIO 33, ADC1) de forma serializada nesta mesma tarefa:
+    // 1 amostra a cada 50 ticks (250 ms) -> media de 8 amostras a cada 2,0 s
+    contTicksVbat++;
+    if (contTicksVbat >= 50) {
+      contTicksVbat = 0;
+      somaVbatMv += analogReadMilliVolts(PINO_BATERIA);
+      amostrasVbat++;
+      if (amostrasVbat >= 8) {
+        vbatAtualV = ((somaVbatMv / 8.0f) * fatorVbat) / 1000.0f;
+        somaVbatMv = 0;
+        amostrasVbat = 0;
+        vbatNovaLeitura = true;
       }
     }
 
@@ -488,6 +512,7 @@ bool iniciarGravacao() {
 
   if (fila) xQueueReset(fila);
   perdidas = 0;
+  amostrasGravadas = 0;
   primeiroPontoSessao = true;
 
   if (!abrirNovoParArquivos()) {
@@ -516,6 +541,7 @@ void gravarLinhaAmostra(const Amostra& a) {
     nbuf += snprintf(bufCsv + nbuf, sizeof(bufCsv) - nbuf, ",%u", a.v[c]);
   }
   bufCsv[nbuf++] = '\n';
+  amostrasGravadas++;
   if (nbuf > sizeof(bufCsv) - 64) {
     descarregarBuffer();
   }
@@ -588,6 +614,12 @@ void enviarListaSD() {
 
 void entrarEmDeepSleep(const char* motivo) {
   Serial.printf("Entrando em deep sleep (%s)...\n", motivo);
+  if (ewbServer.isClientConnected()) {
+    char msg[96];
+    snprintf(msg, sizeof(msg), "{\"type\":\"alert\",\"msg\":\"Deep sleep: %s (%.2f V)\"}", motivo, vbatAtualV);
+    ewbServer.sendStreamData((const uint8_t*)msg, strlen(msg));
+    delay(80);
+  }
   pararGravacao(motivo);
   SD.end();
 
@@ -636,6 +668,9 @@ void setup() {
   ewbServer.begin(DEVICE_NAME, configurableVariables, numConfigurableVariables);
   ewbServer.setStreamCallbacks(onStreamStart, onStreamStop);
 
+  // Leitura inicial da bateria ANTES de iniciar a tarefa 200 Hz (zero concorrencia no ADC1)
+  vbatAtualV = lerBateriaV();
+
   // Fila de amostras (6 s de folga = ~19 KB) e tarefa 200 Hz no Nucleo 1
   fila = xQueueCreate(FS_HZ * 6, sizeof(Amostra));
   if (!fila) {
@@ -645,7 +680,6 @@ void setup() {
 
   delay(150);
   recalibrarBase();
-  vbatAtualV = lerBateriaV();
 
   inicializarSD();
 
@@ -735,10 +769,10 @@ void loop() {
     }
   }
 
-  // 3. Medicao de bateria (a cada 2 s) + protecao por deep sleep
-  if (agoraMs - ultimoVbatMs >= 2000) {
+  // 3. Protecao de bateria por deep sleep (usa vbatAtualV lida pela tarefa 200 Hz)
+  if (vbatNovaLeitura) {
+    vbatNovaLeitura = false;
     ultimoVbatMs = agoraMs;
-    vbatAtualV = lerBateriaV();
 
     if (vbatAtualV > 2.20f && vbatAtualV <= vbatCorte) {
       contVbatBaixa++;
@@ -751,8 +785,8 @@ void loop() {
     }
   }
 
-  // 4. Telemetria em tempo real via BLE (~10 Hz)
-  if (streamAtivo && ewbServer.isClientConnected() && (agoraMs - ultimoStreamMs >= 100)) {
+  // 4. Telemetria em tempo real via BLE (~5 Hz — leve para o Bluedroid e fluido no grafico)
+  if (streamAtivo && ewbServer.isClientConnected() && (agoraMs - ultimoStreamMs >= 200)) {
     ultimoStreamMs = agoraMs;
     int64_t tSec = (gravando && !primeiroPontoSessao)
                    ? ((esp_timer_get_time() - t0SessaoUs) / 1000000LL) : 0;
@@ -771,6 +805,20 @@ void loop() {
       nomeArquivoAtual
     );
     ewbServer.sendStreamData((const uint8_t*)pkt, strlen(pkt));
+  }
+
+  // 4b. Diagnostico periodico no Serial (a cada 30 s — ajuda a detectar queda de heap/SD)
+  if (agoraMs - ultimoDiagMs >= 30000) {
+    ultimoDiagMs = agoraMs;
+    Serial.printf("[DIAG] t=%lus heap=%lu minHeap=%lu rec=%d grav=%lu lost=%lu vbat=%.2fV ble=%d\n",
+                  (unsigned long)(agoraMs / 1000),
+                  (unsigned long)ESP.getFreeHeap(),
+                  (unsigned long)ESP.getMinFreeHeap(),
+                  gravando ? 1 : 0,
+                  (unsigned long)amostrasGravadas,
+                  (unsigned long)perdidas,
+                  vbatAtualV,
+                  ewbServer.isClientConnected() ? 1 : 0);
   }
 
   // 5. LED interno da LOLIN32 Lite (GPIO 22): status discreto sem interferir no GPIO 2

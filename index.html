@@ -801,7 +801,14 @@
     let jsonChar = null;
     let streamDataChar = null;
     let streamCtrlChar = null;
-    let pollTimer = null;
+    let gattChain = Promise.resolve();
+
+    // Serializa operacoes GATT (evita "GATT operation already in progress")
+    function gattEnqueue(fn) {
+      const next = gattChain.then(fn, fn);
+      gattChain = next.catch(() => {});
+      return next;
+    }
 
     let isRecording = false;
     let isIrOn = true;
@@ -898,21 +905,25 @@
     }
 
     async function writeJsonPayload(obj) {
-      if (!jsonChar) throw new Error("Não conectado.");
-      const pass = passInput.value;
-      if (pass) obj.auth = pass;
-      const encoded = new TextEncoder().encode(JSON.stringify(obj));
-      await jsonChar.writeValue(encoded);
+      return gattEnqueue(async () => {
+        if (!jsonChar) throw new Error("Não conectado.");
+        const pass = passInput.value;
+        if (pass) obj.auth = pass;
+        const encoded = new TextEncoder().encode(JSON.stringify(obj));
+        await jsonChar.writeValue(encoded);
+      });
     }
 
     async function readJsonState() {
-      if (!jsonChar) return null;
-      try {
-        const val = await jsonChar.readValue();
-        return JSON.parse(new TextDecoder().decode(val));
-      } catch (e) {
-        return null;
-      }
+      return gattEnqueue(async () => {
+        if (!jsonChar) return null;
+        try {
+          const val = await jsonChar.readValue();
+          return JSON.parse(new TextDecoder().decode(val));
+        } catch (e) {
+          return null;
+        }
+      });
     }
 
     async function connectBLE() {
@@ -981,9 +992,6 @@
         switchTab('monitor');
         await setStream(true);
 
-        clearInterval(pollTimer);
-        pollTimer = setInterval(fetchState, 5000);
-
       } catch (err) {
         console.error("Erro BLE:", err);
         authMsg.textContent = "Erro: " + err.message;
@@ -993,8 +1001,8 @@
     }
 
     function onDisconnected() {
-      clearInterval(pollTimer);
       isStreaming = false;
+      gattChain = Promise.resolve();
       jsonChar = streamDataChar = streamCtrlChar = null;
 
       connLabel.textContent = "Desconectado";
@@ -1013,15 +1021,17 @@
     }
 
     async function setStream(enable) {
-      if (!streamCtrlChar) return;
-      try {
-        await streamCtrlChar.writeValue(new Uint8Array([enable ? 0x01 : 0x00]));
-        isStreaming = enable;
-        document.getElementById('btn-stream-toggle').textContent =
-          isStreaming ? "Pausar Gráfico" : "Retomar Gráfico";
-      } catch (e) {
-        console.warn("Erro stream ctrl:", e);
-      }
+      return gattEnqueue(async () => {
+        if (!streamCtrlChar) return;
+        try {
+          await streamCtrlChar.writeValue(new Uint8Array([enable ? 0x01 : 0x00]));
+          isStreaming = enable;
+          document.getElementById('btn-stream-toggle').textContent =
+            isStreaming ? "Pausar Gráfico" : "Retomar Gráfico";
+        } catch (e) {
+          console.warn("Erro stream ctrl:", e);
+        }
+      });
     }
 
     function toggleStream() { setStream(!isStreaming); }
@@ -1117,6 +1127,8 @@
         handleTelemetry(msg);
       } else if (msg.type === "sd_list") {
         renderSdList(msg);
+      } else if (msg.type === "alert") {
+        showToast(msg.msg || "Alerta do túnel!");
       }
     }
 
