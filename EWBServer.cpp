@@ -44,6 +44,11 @@ void EWBServer::begin(const char* deviceName, VariableConfig* vars, int numVars)
     STREAM_CONTROL_CHAR_UUID,
     BLECharacteristic::PROPERTY_WRITE
   );
+  if (this->onStreamStartCallback || this->onStreamStopCallback) {
+    streamControlCharacteristic->setCallbacks(
+      new StreamControlCallbacks(this->onStreamStartCallback, this->onStreamStopCallback)
+    );
+  }
 
   pService->start();
 
@@ -60,7 +65,9 @@ void EWBServer::begin(const char* deviceName, VariableConfig* vars, int numVars)
 void EWBServer::setStreamCallbacks(StreamCallback onStart, StreamCallback onStop) {
   this->onStreamStartCallback = onStart;
   this->onStreamStopCallback = onStop;
-  streamControlCharacteristic->setCallbacks(new StreamControlCallbacks(onStart, onStop));
+  if (streamControlCharacteristic) {
+    streamControlCharacteristic->setCallbacks(new StreamControlCallbacks(onStart, onStop));
+  }
 }
 
 void EWBServer::setOnVariableChangeCallback(VariableChangeCallback callback) {

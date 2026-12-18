@@ -1014,7 +1014,11 @@
         authMsg.textContent = "Procurando Túnel Atta...";
 
         bleDevice = await navigator.bluetooth.requestDevice({
-          filters: [{ services: [SERVICE_UUID] }]
+          filters: [
+            { services: [SERVICE_UUID] },
+            { namePrefix: "Tunel-Atta" }
+          ],
+          optionalServices: [SERVICE_UUID]
         });
         bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
 

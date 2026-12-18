@@ -126,7 +126,7 @@ int  parte  = -1;
 int64_t t0SessaoUs    = 0;
 bool    primeiraAmostra = true;
 
-char     bufCsv[8192];
+char     bufCsv[4096];
 size_t   nbuf = 0;
 uint32_t ultimoFlushMs = 0;
 uint32_t ultimoSincMs  = 0;
@@ -652,30 +652,33 @@ void setup() {
 
   loadParamsFromFlash();
 
-  // Inicializa fila de amostras (20 s de folga) e tarefa 200 Hz no Nucleo 1
-  fila = xQueueCreate(FS_HZ * 20, sizeof(Amostra));
+  // Inicializa BLE primeiro (garante memoria contigua limpa para o Bluedroid no Nucleo 0)
+  ewbServer.setPassword(AUTH_PASSWORD);
+  ewbServer.setOnVariableChangeCallback(onVariableChanged);
+  ewbServer.setOnCommandCallback(onBleCommand);
+  ewbServer.setStatusFillCallback(onStatusFill);
+  ewbServer.begin(DEVICE_NAME, configurableVariables, numConfigurableVariables);
+  ewbServer.setStreamCallbacks(onStreamStart, onStreamStop);
+
+  // Inicializa fila de amostras (6 s de folga = ~19 KB) e tarefa 200 Hz no Nucleo 1
+  fila = xQueueCreate(FS_HZ * 6, sizeof(Amostra));
+  if (!fila) {
+    Serial.println("ERRO: memoria insuficiente para a fila de amostras!");
+  }
   xTaskCreatePinnedToCore(tarefaAmostragem, "amostragem_200Hz", 4096, nullptr, 5, nullptr, 1);
 
-  delay(120);
+  delay(150);
   recalibrarBase();
   vbatAtualV = lerBateriaV();
 
   // Tenta montar o SD (nao trava se estiver sem cartao)
   inicializarSD();
 
-  // Inicializa BLE (roda no Nucleo 0)
-  ewbServer.setPassword(AUTH_PASSWORD);
-  ewbServer.setOnVariableChangeCallback(onVariableChanged);
-  ewbServer.setOnCommandCallback(onBleCommand);
-  ewbServer.setStatusFillCallback(onStatusFill);
-  ewbServer.setStreamCallbacks(onStreamStart, onStreamStop);
-  ewbServer.begin(DEVICE_NAME, configurableVariables, numConfigurableVariables);
-
   if (autoGravar && sdOk) {
     iniciarGravacao();
   }
 
-  Serial.println("TunelESP32BLE pronto.");
+  Serial.printf("TunelESP32BLE pronto. Heap livre: %lu bytes\n", (unsigned long)ESP.getFreeHeap());
 }
 
 void loop() {
